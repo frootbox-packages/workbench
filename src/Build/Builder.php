@@ -336,9 +336,9 @@ final readonly class Builder
             5. A cron job runs `php bin/frootbox schedule:run` every 5 minutes:
                scheduled publishing, backups, statistics, mails.
             6. After an update: `php bin/frootbox migrate` (it backs up the
-               database first), then `php bin/frootbox cache:clear`. Without
-               a console: delete `var/cache/`, then "Update now" under
-               Extensions in the backend.
+               database first). Without a console: "Update now" under
+               Extensions in the backend. The cache empties itself on the
+               first request, because `BUILD` names a new build.
 
             `BUILD` names this build. For the next update,
             `workbench build <project> --since <that name>` also makes a
