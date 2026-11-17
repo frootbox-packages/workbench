@@ -41,6 +41,7 @@ final class BuildCommand extends Command
         $this
             ->addArgument('project', InputArgument::REQUIRED, 'Name of the project, e.g. holl24')
             ->addOption('with-content', null, InputOption::VALUE_NONE, 'Also the database and the media of storage/ and public/media/, for the first upload')
+            ->addOption('force-with-content', null, InputOption::VALUE_NONE, 'With --since: the diff also holds the database and the media, it replaces those of the website on the server')
             ->addOption('zip', null, InputOption::VALUE_NONE, 'Also a ZIP file next to the folder')
             ->addOption('since', null, InputOption::VALUE_REQUIRED, 'Also a folder with only what changed since an earlier build, by its name as in BUILD on the server')
             ->addOption('latest', null, InputOption::VALUE_NONE, 'With --since: the folder with what changed is always <project>-latest, replaced on every build');
@@ -70,6 +71,8 @@ final class BuildCommand extends Command
         $builds = $workbench->config->var('builds');
 
         $latest = true === $input->getOption('latest');
+        $force = true === $input->getOption('force-with-content');
+        $withContent = $force || true === $input->getOption('with-content');
 
         if ($latest && !\is_string($since)) {
             $output->writeln('<error>--latest needs --since with the build on the server.</error>');
@@ -77,11 +80,24 @@ final class BuildCommand extends Command
             return Command::INVALID;
         }
 
+        // A diff never holds the content, so --with-content would only fill the full build beside it (decision 0367).
+        if (true === $input->getOption('with-content') && \is_string($since)) {
+            $output->writeln('<error>--with-content and --since do not combine: the diff never holds the database or the media. For them in the diff too, over the content on the server: --force-with-content.</error>');
+
+            return Command::INVALID;
+        }
+
+        if ($force && !\is_string($since)) {
+            $output->writeln('<error>--force-with-content needs --since with the build on the server. For a full build with the content: --with-content.</error>');
+
+            return Command::INVALID;
+        }
+
         try {
             // Checked first, so a wrong name does not wait for a whole build.
             $earlier = \is_string($since) ? Builder::earlier($project, $builds, $since) : null;
-            $build = $builder->build($project, $builds, true === $input->getOption('with-content'), true === $input->getOption('zip'));
-            $diff = null === $earlier ? null : Builder::diff($earlier, $build['folder'], true === $input->getOption('zip'), $latest ? Builder::latest($project, $builds) : null);
+            $build = $builder->build($project, $builds, $withContent, true === $input->getOption('zip'));
+            $diff = null === $earlier ? null : Builder::diff($earlier, $build['folder'], true === $input->getOption('zip'), $latest ? Builder::latest($project, $builds) : null, $force);
         } catch (RuntimeException $error) {
             $output->writeln('<error>' . $error->getMessage() . '</error>');
 
@@ -106,6 +122,10 @@ final class BuildCommand extends Command
 
             if (null !== $diff['list']) {
                 $output->writeln(\sprintf('Gone:  %s (%d files, may be deleted on the server)', $diff['list'], \count($diff['deleted'])));
+            }
+
+            if ($force) {
+                $output->writeln('<comment>Warning: The diff holds the database and the media. Uploaded, it replaces the content of the website on the server, its connection to the hub and every session.</comment>');
             }
         }
 

@@ -118,6 +118,17 @@ then delete `var/cache/` on the server and run the update under
 Extensions in the backend, or `bin/frootbox migrate` and `cache:clear`
 with a console.
 
+The diff never holds the database or the media, so `--with-content`
+and `--since` do not combine. For a website maintained only in the
+workbench, `--force-with-content` puts them into the diff too (only
+`var/` and `storage/backups/` stay out). Uploaded, it replaces the
+content of the website on the server, its connection to the hub and
+every session:
+
+```bash
+vendor/bin/workbench build holl24 --since holl24-acme-20261106-091337 --force-with-content --zip
+```
+
 With `--latest` the folder with what changed is always
 `<project>-latest/` (with its ZIP file and list), replaced on every
 build, so an FTP client can keep it as a fixed local folder. Let the

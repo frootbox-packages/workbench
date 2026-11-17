@@ -212,6 +212,26 @@ final class BuildTest extends TestCase
         self::assertFileExists((string) $diff['zip']);
     }
 
+    public function testAForcedDiffAlsoHoldsTheContent(): void
+    {
+        $builds = $this->folder . '/builds';
+        $earlier = $builds . '/site-acme-20261106-091337';
+        $build = $builds . '/site-acme-20261106-093006';
+
+        foreach (['vendor/a.php' => 'same', 'storage/database.sqlite' => 'old', 'storage/media/same.jpg' => 'same', 'public/media/1/gone.jpg' => 'gone', 'var/cache/x.php' => 'cache'] as $file => $content) {
+            Folder::write($earlier . '/' . $file, $content);
+        }
+
+        foreach (['vendor/a.php' => 'same', 'storage/database.sqlite' => 'new', 'storage/media/same.jpg' => 'same', 'storage/media/new.jpg' => 'new', 'storage/backups/x.sqlite' => 'backup', 'var/cache/y.php' => 'cache'] as $file => $content) {
+            Folder::write($build . '/' . $file, $content);
+        }
+
+        $diff = Builder::diff($earlier, $build, withContent: true);
+
+        self::assertSame(['storage/database.sqlite', 'storage/media/new.jpg'], self::files($diff['folder']), 'Without caches and backups.');
+        self::assertSame(['public/media/1/gone.jpg'], $diff['deleted']);
+    }
+
     public function testTheLatestDiffAlwaysHasTheSameFolder(): void
     {
         $builds = $this->folder . '/builds';

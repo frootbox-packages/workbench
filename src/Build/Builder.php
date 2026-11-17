@@ -392,11 +392,12 @@ final readonly class Builder
      * Only what is new or changed in a build since an earlier one, for a
      * small upload: <build>-since-<time of the earlier>/, and next to it a
      * list of the files that are gone. A fixed folder instead, e.g. the one
-     * of latest(), is replaced with its ZIP file and list.
+     * of latest(), is replaced with its ZIP file and list. With content,
+     * the database and the media are part of it too (decision 0367).
      *
      * @return array{folder: string, zip: string|null, files: int, deleted: list<string>, list: string|null}
      */
-    public static function diff(string $earlier, string $build, bool $zip = false, ?string $fixed = null): array
+    public static function diff(string $earlier, string $build, bool $zip = false, ?string $fixed = null, bool $withContent = false): array
     {
         foreach ([$earlier, $build] as $folder) {
             if (!is_dir($folder)) {
@@ -416,8 +417,8 @@ final readonly class Builder
         }
 
         mkdir($target, 0o775, true);
-        $before = self::files($earlier);
-        $after = self::files($build);
+        $before = self::files($earlier, $withContent);
+        $after = self::files($build, $withContent);
         $count = 0;
 
         foreach ($after as $file) {
@@ -452,14 +453,15 @@ final readonly class Builder
      * The code of a build, relative and sorted: without what the Finder
      * leaves, without the content and the caches. A build with
      * --with-content as the earlier one must never list the database or
-     * the media as gone, the website on the server has its own.
+     * the media as gone, the website on the server has its own. With
+     * content, only the caches and backups stay out.
      *
      * @return list<string>
      */
-    private static function files(string $folder): array
+    private static function files(string $folder, bool $withContent = false): array
     {
         $files = [];
-        $skipped = [...self::CONTENT, 'var'];
+        $skipped = $withContent ? ['var', 'storage/backups'] : [...self::CONTENT, 'var'];
 
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $entry) {
             if (!$entry instanceof SplFileInfo || !$entry->isFile() || '.DS_Store' === $entry->getFilename()) {
