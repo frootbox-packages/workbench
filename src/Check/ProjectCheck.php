@@ -138,6 +138,11 @@ final readonly class ProjectCheck
     {
         $warnings = [];
         set_error_handler(static function (int $level, string $message, string $file, int $line) use (&$warnings): bool {
+            // A warning silenced with @ (e.g. unlink() of a file another request removed) is none.
+            if (0 === (error_reporting() & $level)) {
+                return true;
+            }
+
             $warnings[] = \sprintf('%s in %s:%d', $message, $file, $line);
 
             return true;
