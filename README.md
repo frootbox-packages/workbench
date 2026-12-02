@@ -103,6 +103,10 @@ backups) and `public/media/`, for the first upload of a website made in
 the workbench. Set `app.url` in `config/app.yaml` before; the build warns
 without it.
 
+A build never holds `migration/` (the import from Frootbox 1) or
+`design/`, the folder for the files of a design the website is built
+from (PDF, InDesign, images), which stays on this computer.
+
 Each build names itself in a file `BUILD`. For an update by FTP, name the
 build that runs on the server:
 

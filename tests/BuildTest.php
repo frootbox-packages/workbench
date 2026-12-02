@@ -59,7 +59,7 @@ final class BuildTest extends TestCase
     {
         $project = $this->folder . '/Acme/Site';
 
-        foreach (['composer.json', 'composer.lock', '.env', '.env.example', 'config/app.yaml', 'bin/frootbox', 'public/index.php', 'public/.htaccess', 'public/assets/acme/site.css', 'public/media/1/a.jpg', 'storage/database.sqlite', 'storage/media/a.jpg', 'storage/backups/old.sqlite.gz', 'vendor/autoload.php', 'var/log/dev.log', 'migration/mapping.yaml', 'extensions/acme-site/frootbox.yaml', 'extensions/acme-site/node_modules/x/index.js', '.git/HEAD'] as $file) {
+        foreach (['composer.json', 'composer.lock', '.env', '.env.example', 'config/app.yaml', 'bin/frootbox', 'public/index.php', 'public/.htaccess', 'public/assets/acme/site.css', 'public/media/1/a.jpg', 'storage/database.sqlite', 'storage/media/a.jpg', 'storage/backups/old.sqlite.gz', 'vendor/autoload.php', 'var/log/dev.log', 'migration/mapping.yaml', 'design/home.pdf', 'extensions/acme-site/frootbox.yaml', 'extensions/acme-site/node_modules/x/index.js', '.git/HEAD'] as $file) {
             Folder::write($project . '/' . $file, $file);
         }
 

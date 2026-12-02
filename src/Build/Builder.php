@@ -29,8 +29,11 @@ use ZipArchive;
  */
 final readonly class Builder
 {
-    /** Never part of a build, relative to the project */
-    public const array LEFT_OUT = ['vendor', 'var', 'migration', '.env', 'public/assets', 'composer.lock', 'storage/backups'];
+    /**
+     * Never part of a build, relative to the project; design/ holds the
+     * files of a design the website is built from (decision 0378)
+     */
+    public const array LEFT_OUT = ['vendor', 'var', 'migration', 'design', '.env', 'public/assets', 'composer.lock', 'storage/backups'];
 
     /** Left out at any depth */
     public const array LEFT_OUT_ANYWHERE = ['.git', 'node_modules', '.DS_Store'];
