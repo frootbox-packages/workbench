@@ -52,27 +52,28 @@ final class BuildRunsTest extends TestCase
 
     public function testWithoutARunItSuggestsTheNewestBuild(): void
     {
-        foreach (['demo-acme-20261104-091723', 'demo-acme-20261106-101003', 'demo-acme-20261106-101003-since-20261104-091723', 'other-acme-20261107-000000'] as $name) {
+        foreach (['demo-acme-20261103-080000', 'Acme/Demo/20261104-091723', 'Acme/Demo/20261106-101003', 'Acme/Demo/20261106-101003-since-20261104-091723', 'Acme/Demo/latest', 'Acme/Other/20261107-000000'] as $name) {
             mkdir($this->builds . '/' . $name, 0o777, true);
         }
 
         $run = new BuildRuns($this->workbench, $this->project)->show();
 
         self::assertSame(BuildRun::NONE, $run->state);
-        self::assertSame('demo-acme-20261106-101003', $run->suggestion);
-        self::assertSame('demo-acme-latest', $run->latest);
+        self::assertSame('demo-acme-20261106-101003', $run->suggestion, 'By its name in BUILD.');
+        self::assertSame('Acme/Demo/latest', $run->latest);
+        self::assertSame($this->builds . '/Acme/Demo', $run->builds);
     }
 
     public function testBuildingAgainNeverMovesTheBaseUntilTheUpload(): void
     {
-        mkdir($this->builds . '/demo-acme-20261104-091723', 0o777, true);
-        $runs = new BuildRuns($this->workbench, $this->project, ['/bin/sh', '-c', 'echo "Built: /b/demo-acme-20261106-101003"']);
+        mkdir($this->builds . '/Acme/Demo/20261104-091723', 0o777, true);
+        $runs = new BuildRuns($this->workbench, $this->project, ['/bin/sh', '-c', 'echo "Built: /b/Acme/Demo/20261106-101003"']);
 
         $runs->start('demo-acme-20261104-091723');
         $this->finished($runs);
         // The new build and the diff of the last one name the new build.
-        mkdir($this->builds . '/demo-acme-20261106-101003', 0o777, true);
-        Folder::write($this->builds . '/demo-acme-latest/BUILD', "demo-acme-20261106-101003\n");
+        mkdir($this->builds . '/Acme/Demo/20261106-101003', 0o777, true);
+        Folder::write($this->builds . '/Acme/Demo/latest/BUILD', "demo-acme-20261106-101003\n");
 
         $run = $runs->show();
         self::assertSame('demo-acme-20261104-091723', $run->suggestion, 'Not uploaded yet: the base stays.');
@@ -83,19 +84,32 @@ final class BuildRunsTest extends TestCase
         self::assertSame('demo-acme-20261106-101003', $marked->server);
         self::assertSame('demo-acme-20261106-101003', $marked->suggestion);
         self::assertSame('demo-acme-20261106-101003', new BuildRuns($this->workbench, $this->project)->suggestion(), 'The note wins over the base of the last run.');
+        self::assertSame("demo-acme-20261106-101003\n", file_get_contents($this->builds . '/Acme/Demo/server.txt'));
+    }
+
+    public function testKeepsTheBuildNotedBeforeTheFolderPerProject(): void
+    {
+        mkdir($this->builds . '/demo-acme-20261104-091723', 0o777, true);
+        mkdir($this->builds . '/Acme/Demo/20261106-101003', 0o777, true);
+        Folder::write($this->builds . '/demo-acme-server.txt', "demo-acme-20261104-091723\n");
+
+        $run = new BuildRuns($this->workbench, $this->project)->show();
+
+        self::assertSame('demo-acme-20261104-091723', $run->server, 'Not the newest build, which was never uploaded.');
+        self::assertSame('demo-acme-20261104-091723', $run->suggestion);
     }
 
     public function testOnlyABuildOfTheProjectCanBeUploaded(): void
     {
         $this->expectException(RuntimeException::class);
 
-        new BuildRuns($this->workbench, $this->project)->markUploaded('demo-acme-latest');
+        new BuildRuns($this->workbench, $this->project)->markUploaded('Acme/Demo/latest');
     }
 
     public function testRunsInTheBackgroundAndReadsTheResult(): void
     {
-        mkdir($this->builds . '/demo-acme-20261104-091723', 0o777, true);
-        $script = 'sleep 1; echo "Built: /b/demo-acme-20261106-101003"; echo "Diff:  /b/demo-acme-latest (12 files, only what changed)"; echo "Gone:  /b/demo-acme-latest.deleted.txt (2 files, may be deleted on the server)"';
+        mkdir($this->builds . '/Acme/Demo/20261104-091723', 0o777, true);
+        $script = 'sleep 1; echo "Built: /b/Acme/Demo/20261106-101003"; echo "Diff:  /b/Acme/Demo/latest (12 files, only what changed)"; echo "Gone:  /b/Acme/Demo/latest.deleted.txt (2 files, may be deleted on the server)"';
         $runs = new BuildRuns($this->workbench, $this->project, ['/bin/sh', '-c', $script]);
 
         $started = $runs->start('demo-acme-20261104-091723');
@@ -108,7 +122,8 @@ final class BuildRunsTest extends TestCase
 
         self::assertSame(BuildRun::DONE, $run->state);
         self::assertSame('demo-acme-20261106-101003', $run->build);
-        self::assertSame('demo-acme-latest', $run->diff);
+        self::assertSame('latest', $run->diff);
+        self::assertFileExists($this->builds . '/Acme/Demo/run.log');
         self::assertSame(12, $run->files);
         self::assertSame(2, $run->gone);
         self::assertSame(0, $run->exit);

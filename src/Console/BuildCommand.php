@@ -44,7 +44,7 @@ final class BuildCommand extends Command
             ->addOption('force-with-content', null, InputOption::VALUE_NONE, 'With --since: the diff also holds the database and the media, it replaces those of the website on the server')
             ->addOption('zip', null, InputOption::VALUE_NONE, 'Also a ZIP file next to the folder')
             ->addOption('since', null, InputOption::VALUE_REQUIRED, 'Also a folder with only what changed since an earlier build, by its name as in BUILD on the server')
-            ->addOption('latest', null, InputOption::VALUE_NONE, 'With --since: the folder with what changed is always <project>-latest, replaced on every build');
+            ->addOption('latest', null, InputOption::VALUE_NONE, 'With --since: the folder with what changed is always <vendor>/<site>/latest, replaced on every build');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int

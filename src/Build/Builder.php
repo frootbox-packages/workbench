@@ -75,8 +75,9 @@ final readonly class Builder
      */
     public function build(Project $project, string $builds, bool $withContent = false, bool $zip = false, ?DateTimeImmutable $now = null): array
     {
-        $name = self::prefix($project) . ($now ?? new DateTimeImmutable())->format('Ymd-His');
-        $folder = $builds . '/' . $name;
+        $time = ($now ?? new DateTimeImmutable())->format('Ymd-His');
+        $name = self::prefix($project) . $time;
+        $folder = self::folder($project, $builds) . '/' . $time;
 
         if (file_exists($folder)) {
             throw new RuntimeException(\sprintf('%s exists already.', $folder));
@@ -352,19 +353,24 @@ final readonly class Builder
 
     /**
      * The folder of an earlier build of a project, by its name (as in BUILD
-     * on the server) or path.
+     * on the server), its time or its path.
      */
     public static function earlier(Project $project, string $builds, string $since): string
     {
         $since = rtrim(trim($since), '/');
-        $folder = str_contains($since, '/') ? $since : $builds . '/' . $since;
 
-        if (!str_starts_with(basename($folder), self::prefix($project))) {
-            throw new RuntimeException(\sprintf('%s is no build of %s.', basename($folder), $project->title()));
+        if (str_contains($since, '/') && !str_starts_with($since, '/')) {
+            $since = $builds . '/' . $since;
         }
 
-        if ($folder === self::latest($project, $builds) || str_ends_with(basename($folder), '-latest')) {
-            throw new RuntimeException(\sprintf('%s only holds the last upload. Name the build in its file BUILD.', basename($folder)));
+        if ('latest' === basename($since) || str_ends_with(basename($since), '-latest')) {
+            throw new RuntimeException(\sprintf('%s only holds the last upload. Name the build in its file BUILD.', basename($since)));
+        }
+
+        $folder = self::find($project, $builds, $since);
+
+        if (null === $folder) {
+            throw new RuntimeException(\sprintf('%s is no build of %s.', basename($since), $project->title()));
         }
 
         if (!is_dir($folder)) {
@@ -375,12 +381,65 @@ final readonly class Builder
     }
 
     /**
+     * Where a build of a project lies, by its name, time or path, whether
+     * it exists or not; null when it is no build of the project. Builds
+     * before the folder per project lie flat in $builds, as <prefix><time>.
+     */
+    public static function find(Project $project, string $builds, string $build): ?string
+    {
+        $build = rtrim(trim($build), '/');
+        $own = self::folder($project, $builds);
+
+        if (str_contains($build, '/')) {
+            if (\dirname($build) === $own && 1 === preg_match('/^\d{8}-\d{6}$/', basename($build))) {
+                return $build;
+            }
+
+            $build = basename($build);
+        }
+
+        $time = match (true) {
+            1 === preg_match('/^\d{8}-\d{6}$/', $build) => $build,
+            str_starts_with($build, self::prefix($project)) && 1 === preg_match('/^\d{8}-\d{6}$/', substr($build, \strlen(self::prefix($project)))) => substr($build, \strlen(self::prefix($project))),
+            default => null,
+        };
+
+        if (null === $time) {
+            return null;
+        }
+
+        $flat = $builds . '/' . self::prefix($project) . $time;
+
+        return !is_dir($own . '/' . $time) && is_dir($flat) ? $flat : $own . '/' . $time;
+    }
+
+    /**
+     * The name of a build of a project as BUILD holds it, e.g.
+     * "holl24-holl-20261106-091337", from its name, time or path.
+     */
+    public static function name(Project $project, string $build): string
+    {
+        $time = basename(rtrim(trim($build), '/'));
+
+        return str_starts_with($time, self::prefix($project)) ? $time : self::prefix($project) . $time;
+    }
+
+    /**
+     * The folder of all builds of a project, e.g. builds/Holl/Holl24, or
+     * builds/sandbox for a project named in workbench.yaml.
+     */
+    public static function folder(Project $project, string $builds): string
+    {
+        return $builds . '/' . (null === $project->vendor ? $project->site : $project->vendor . '/' . $project->site);
+    }
+
+    /**
      * A folder with the same name for every upload of a project, e.g. for
      * a fixed folder in an FTP client.
      */
     public static function latest(Project $project, string $builds): string
     {
-        return $builds . '/' . self::prefix($project) . 'latest';
+        return self::folder($project, $builds) . '/latest';
     }
 
     /**

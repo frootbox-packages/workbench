@@ -89,8 +89,9 @@ from `sandbox.env` of the monorepo.
 
 ## Building a website to upload
 
-`build` turns a project into a folder under `var/workbench/builds/` that
-runs on a webspace as it is: its own `vendor/` with the packages copied
+`build` turns a project into a folder
+`var/workbench/builds/<vendor>/<site>/<time>/`, e.g.
+`var/workbench/builds/Holl/Holl24/20261106-091337/`, that runs on a webspace as it is: its own `vendor/` with the packages copied
 instead of linked, no `require-dev`, the files of the extensions
 published, no symlinks, so FTP works. Composer leaves out what the
 `.gitattributes` of a package mark `export-ignore`. Next to it are
@@ -107,8 +108,9 @@ A build never holds `migration/` (the import from Frootbox 1) or
 `design/`, the folder for the files of a design the website is built
 from (PDF, InDesign, images), which stays on this computer.
 
-Each build names itself in a file `BUILD`. For an update by FTP, name the
-build that runs on the server:
+Each build names itself in a file `BUILD`, e.g.
+`holl24-holl-20261106-091337`. For an update by FTP, name the build that
+runs on the server, by that name or by its time:
 
 ```bash
 vendor/bin/workbench build holl24 --since holl24-acme-20261106-091337 --zip
@@ -117,7 +119,9 @@ vendor/bin/workbench build holl24 --since holl24-acme-20261106-091337 --zip
 Next to the new build, `<build>-since-<time>/` then holds only the files
 that are new or changed, and `<build>-since-<time>.deleted.txt` the ones
 that are gone (they do no harm on the server). The earlier build must
-still be in `var/workbench/builds/`. Upload that folder over the website,
+still be in the folder of the builds of the project. Builds from before
+that folder, flat in `var/workbench/builds/` as `<name>/`, still count.
+Upload that folder over the website,
 then delete `var/cache/` on the server and run the update under
 Extensions in the backend, or `bin/frootbox migrate` and `cache:clear`
 with a console.
@@ -134,7 +138,7 @@ vendor/bin/workbench build holl24 --since holl24-acme-20261106-091337 --force-wi
 ```
 
 With `--latest` the folder with what changed is always
-`<project>-latest/` (with its ZIP file and list), replaced on every
+`<vendor>/<site>/latest/` (with its ZIP file and list), replaced on every
 build, so an FTP client can keep it as a fixed local folder. Let the
 client only upload, never mirror: the folder holds a few files, a
 mirror would delete the rest of the website.
@@ -144,14 +148,14 @@ The same build runs from the backend of each website in the workbench:
 <project> --zip --since <build> --latest` in the background (a full
 build with the field empty) and shows the folder to upload when it is
 done, with the output of the run. After the upload, **Uploaded** notes
-the new build as the one on the server (`<project>-server.txt`); only
+the new build as the one on the server (`server.txt` in the folder of the builds of the project); only
 then does the next build compare with it. Until then the field keeps
 the base of the last run, so building again never makes a diff too
 small. Behind it are the actions `frootbox/workbench/build.start
 {since?}` and `frootbox/workbench/build.mark-uploaded {build}` and the
 query `frootbox/workbench/build.show`. The screen exists only in the
 workbench: the package has no `frootbox.yaml`, so a build or a server
-never has it. `var/workbench/builds/<project>-run.log` holds the output
+never has it. `run.log` there holds the output
 of the last run.
 
 The web server must show `public/`, never the folder itself: it holds

@@ -25,12 +25,12 @@ final readonly class BuildRun
 
     /**
      * @param string             $state      none, running, done or failed
-     * @param string             $builds     Folder of the builds
-     * @param string             $latest     Name of the fixed folder a diff goes to
+     * @param string             $builds     Folder of the builds of the project
+     * @param string             $latest     The fixed folder a diff goes to, below var/workbench/builds/, e.g. "Holl/Holl24/latest"
      * @param string|null        $suggestion The build to start the next diff from
      * @param string|null        $server     The build noted as uploaded to the server
      * @param string|null        $since      The build the run made a diff from, null for a full build
-     * @param string|null        $build      Name of the new build
+     * @param string|null        $build      Name of the new build, as in its BUILD
      * @param string|null        $diff       Name of the folder with what changed
      * @param int|null           $files      Files in that folder
      * @param int|null           $gone       Files gone since the earlier build

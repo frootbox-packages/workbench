@@ -16,8 +16,8 @@ use RuntimeException;
 
 /**
  * Builds of a project started from its backend (decision 0291): one at a
- * time in the background, with its state in <prefix>run.json and its
- * output in <prefix>run.log next to the builds.
+ * time in the background, with its state in run.json and its output in
+ * run.log in the folder of its builds (decision 0380).
  */
 final readonly class BuildRuns
 {
@@ -29,7 +29,11 @@ final readonly class BuildRuns
     /** Lines of the output a run shows. */
     private const int TAIL = 40;
 
+    /** The folder of all builds of the workbench */
     public string $builds;
+
+    /** The folder of the builds of this project, e.g. builds/Holl/Holl24 */
+    public string $folder;
 
     /**
      * @param list<string>|null $command Runs instead of the workbench, for tests
@@ -40,6 +44,7 @@ final readonly class BuildRuns
         private ?array $command = null,
     ) {
         $this->builds = $workbench->config->var('builds');
+        $this->folder = Builder::folder($project, $this->builds);
     }
 
     /**
@@ -62,7 +67,7 @@ final readonly class BuildRuns
 
     /**
      * Starts a build in the background; with $since also the diff in the
-     * fixed folder <prefix>latest.
+     * fixed folder latest/.
      *
      * @throws RuntimeException When $since names no build of the project
      */
@@ -73,8 +78,8 @@ final readonly class BuildRuns
             Builder::earlier($this->project, $this->builds, $since);
         }
 
-        if (!is_dir($this->builds)) {
-            mkdir($this->builds, 0o775, true);
+        if (!is_dir($this->folder)) {
+            mkdir($this->folder, 0o775, true);
         }
 
         $arguments = $this->command ?? [$this->php(), $this->workbench->config->root . '/vendor/bin/workbench', 'build', $this->project->name, '--zip'];
@@ -108,12 +113,12 @@ final readonly class BuildRuns
      */
     public function show(): BuildRun
     {
-        $latest = basename(Builder::latest($this->project, $this->builds));
+        $latest = substr(Builder::latest($this->project, $this->builds), \strlen($this->builds) + 1);
         $server = $this->server();
         $data = is_file($this->file('json')) ? json_decode((string) file_get_contents($this->file('json')), true) : null;
 
         if (!\is_array($data)) {
-            return new BuildRun(BuildRun::NONE, $this->builds, $latest, $this->suggestion(), $server);
+            return new BuildRun(BuildRun::NONE, $this->folder, $latest, $this->suggestion(), $server);
         }
 
         $since = \is_string($data['since'] ?? null) ? $data['since'] : null;
@@ -132,14 +137,14 @@ final readonly class BuildRuns
 
         return new BuildRun(
             $state,
-            $this->builds,
+            $this->folder,
             $latest,
             $this->suggestion($since),
             $server,
             $startedAt,
             $since,
-            self::folder($log, 'Built:'),
-            self::folder($log, 'Diff:'),
+            null === ($build = self::path($log, 'Built:')) ? null : Builder::name($this->project, $build),
+            null === ($diff = self::path($log, 'Diff:')) ? null : basename($diff),
             self::count($log, 'Diff:'),
             self::count($log, 'Gone:'),
             $exit,
@@ -163,7 +168,7 @@ final readonly class BuildRuns
      */
     public function markUploaded(string $build): BuildRun
     {
-        $name = basename(Builder::earlier($this->project, $this->builds, $build));
+        $name = Builder::name($this->project, Builder::earlier($this->project, $this->builds, $build));
         file_put_contents($this->file('server'), $name . "\n");
 
         return $this->show();
@@ -175,9 +180,11 @@ final readonly class BuildRuns
     public function server(): ?string
     {
         $file = $this->file('server');
+        // Noted before the folder per project (decision 0380).
+        $file = is_file($file) ? $file : $this->builds . '/' . Builder::prefix($this->project) . 'server.txt';
         $name = is_file($file) ? trim((string) file_get_contents($file)) : '';
 
-        return '' !== $name && is_dir($this->builds . '/' . $name) ? $name : null;
+        return '' !== $name && $this->exists($name) ? Builder::name($this->project, $name) : null;
     }
 
     /**
@@ -195,21 +202,43 @@ final readonly class BuildRuns
             return $server;
         }
 
-        if (null !== $since && is_dir($this->builds . '/' . $since)) {
-            return $since;
+        if (null !== $since && $this->exists($since)) {
+            return Builder::name($this->project, $since);
         }
 
         $prefix = Builder::prefix($this->project);
-        $folders = glob($this->builds . '/' . $prefix . '*', \GLOB_ONLYDIR);
-        $names = array_values(array_filter(array_map(basename(...), false === $folders ? [] : $folders), static fn(string $name): bool => 1 === preg_match('/^' . preg_quote($prefix, '/') . '\d{8}-\d{6}$/', $name)));
+        // Also the builds before the folder per project (decision 0380).
+        $own = glob($this->folder . '/*', \GLOB_ONLYDIR);
+        $flat = glob($this->builds . '/' . $prefix . '*', \GLOB_ONLYDIR);
+        $folders = [...false === $own ? [] : $own, ...false === $flat ? [] : $flat];
+        $names = [];
+
+        foreach ($folders as $folder) {
+            $name = Builder::name($this->project, $folder);
+
+            if (1 === preg_match('/^' . preg_quote($prefix, '/') . '\d{8}-\d{6}$/', $name)) {
+                $names[$name] = $name;
+            }
+        }
+
         sort($names);
 
         return [] === $names ? null : $names[\count($names) - 1];
     }
 
+    /**
+     * Whether a build of the project with this name, time or path exists.
+     */
+    private function exists(string $build): bool
+    {
+        $folder = Builder::find($this->project, $this->builds, $build);
+
+        return null !== $folder && is_dir($folder);
+    }
+
     private function file(string $extension): string
     {
-        return $this->builds . '/' . Builder::prefix($this->project) . ('server' === $extension ? 'server.txt' : 'run.' . $extension);
+        return $this->folder . '/' . ('server' === $extension ? 'server.txt' : 'run.' . $extension);
     }
 
     /**
@@ -247,9 +276,9 @@ final readonly class BuildRuns
         return $environment;
     }
 
-    private static function folder(string $log, string $label): ?string
+    private static function path(string $log, string $label): ?string
     {
-        return 1 === preg_match('/^' . preg_quote($label, '/') . '\s+(\S+)/m', $log, $match) ? basename($match[1]) : null;
+        return 1 === preg_match('/^' . preg_quote($label, '/') . '\s+(\S+)/m', $log, $match) ? $match[1] : null;
     }
 
     private static function count(string $log, string $label): ?int

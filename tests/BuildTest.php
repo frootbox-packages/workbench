@@ -187,8 +187,8 @@ final class BuildTest extends TestCase
     public function testADiffHoldsOnlyWhatChangedSinceTheBuildOnTheServer(): void
     {
         $builds = $this->folder . '/builds';
-        $earlier = $builds . '/site-acme-20261106-091337';
-        $build = $builds . '/site-acme-20261106-093006';
+        $earlier = $builds . '/Acme/Site/20261106-091337';
+        $build = $builds . '/Acme/Site/20261106-093006';
 
         // The earlier one with --with-content: database, media and caches are never part of a diff.
         foreach (['BUILD' => 'old', 'vendor/a.php' => 'same', 'vendor/b.php' => 'old', 'vendor/gone.php' => 'gone', 'public/.DS_Store' => 'finder', 'storage/database.sqlite' => 'content', 'public/media/1/a.jpg' => 'image', 'var/cache/x.php' => 'cache'] as $file => $content) {
@@ -201,6 +201,7 @@ final class BuildTest extends TestCase
 
         $project = new Project('site.acme', 'site', $this->folder . '/Acme/Site', 'Acme', 'Site');
         self::assertSame($earlier, Builder::earlier($project, $builds, 'site-acme-20261106-091337' . "\n"), 'Copied from BUILD on the server.');
+        self::assertSame($earlier, Builder::earlier($project, $builds, '20261106-091337'), 'Or only its time.');
 
         $diff = Builder::diff($earlier, $build, zip: true);
 
@@ -215,8 +216,8 @@ final class BuildTest extends TestCase
     public function testAForcedDiffAlsoHoldsTheContent(): void
     {
         $builds = $this->folder . '/builds';
-        $earlier = $builds . '/site-acme-20261106-091337';
-        $build = $builds . '/site-acme-20261106-093006';
+        $earlier = $builds . '/Acme/Site/20261106-091337';
+        $build = $builds . '/Acme/Site/20261106-093006';
 
         foreach (['vendor/a.php' => 'same', 'storage/database.sqlite' => 'old', 'storage/media/same.jpg' => 'same', 'public/media/1/gone.jpg' => 'gone', 'var/cache/x.php' => 'cache'] as $file => $content) {
             Folder::write($earlier . '/' . $file, $content);
@@ -237,31 +238,54 @@ final class BuildTest extends TestCase
         $builds = $this->folder . '/builds';
         $project = new Project('site.acme', 'site', $this->folder . '/Acme/Site', 'Acme', 'Site');
         $latest = Builder::latest($project, $builds);
-        self::assertSame($builds . '/site-acme-latest', $latest, 'A fixed folder for the FTP client.');
+        self::assertSame($builds . '/Acme/Site/latest', $latest, 'A fixed folder for the FTP client.');
 
-        Folder::write($builds . '/site-acme-20261106-091337/vendor/a.php', 'a');
-        Folder::write($builds . '/site-acme-20261106-091337/vendor/gone.php', 'gone');
-        Folder::write($builds . '/site-acme-20261106-093006/vendor/a.php', 'b');
-        Builder::diff($builds . '/site-acme-20261106-091337', $builds . '/site-acme-20261106-093006', zip: true, fixed: $latest);
+        Folder::write($builds . '/Acme/Site/20261106-091337/vendor/a.php', 'a');
+        Folder::write($builds . '/Acme/Site/20261106-091337/vendor/gone.php', 'gone');
+        Folder::write($builds . '/Acme/Site/20261106-093006/vendor/a.php', 'b');
+        Builder::diff($builds . '/Acme/Site/20261106-091337', $builds . '/Acme/Site/20261106-093006', zip: true, fixed: $latest);
         self::assertSame(['vendor/a.php'], self::files($latest));
         self::assertFileExists($latest . '.deleted.txt');
 
-        Folder::write($builds . '/site-acme-20261106-101003/vendor/a.php', 'b');
-        Folder::write($builds . '/site-acme-20261106-101003/vendor/c.php', 'c');
-        $diff = Builder::diff($builds . '/site-acme-20261106-093006', $builds . '/site-acme-20261106-101003', zip: true, fixed: $latest);
+        Folder::write($builds . '/Acme/Site/20261106-101003/vendor/a.php', 'b');
+        Folder::write($builds . '/Acme/Site/20261106-101003/vendor/c.php', 'c');
+        $diff = Builder::diff($builds . '/Acme/Site/20261106-093006', $builds . '/Acme/Site/20261106-101003', zip: true, fixed: $latest);
         self::assertSame($latest, $diff['folder']);
         self::assertSame(['vendor/c.php'], self::files($latest), 'Replaced, nothing of the last upload is left.');
         self::assertFileDoesNotExist($latest . '.deleted.txt');
         self::assertSame($latest . '.zip', $diff['zip']);
 
         $this->expectExceptionMessage('only holds the last upload');
-        Builder::earlier($project, $builds, 'site-acme-latest');
+        Builder::earlier($project, $builds, 'Acme/Site/latest');
+    }
+
+    public function testEachProjectHasAFolderOfItsBuilds(): void
+    {
+        $builder = new Builder(static fn(): int => 0, static fn(): int => 0, static function (): void {});
+        $project = $this->folder . '/Acme/Site';
+        Folder::project($project);
+
+        $build = $builder->build(new Project('site.acme', 'site', $project, 'Acme', 'Site'), $this->folder . '/builds', now: new \DateTimeImmutable('2026-11-06 09:13:37'));
+
+        self::assertSame($this->folder . '/builds/Acme/Site/20261106-091337', $build['folder']);
+        self::assertSame("site-acme-20261106-091337\n", file_get_contents($build['folder'] . '/BUILD'), 'Its name on the server still says which project it is.');
+        self::assertSame($this->folder . '/builds/sandbox', Builder::folder(new Project('sandbox', 'sandbox', $this->folder . '/sandbox', null, 'sandbox'), $this->folder . '/builds'), 'A project from workbench.yaml has no vendor.');
+    }
+
+    public function testFindsABuildFromBeforeTheFolderPerProject(): void
+    {
+        $builds = $this->folder . '/builds';
+        $project = new Project('site.acme', 'site', $this->folder . '/Acme/Site', 'Acme', 'Site');
+        Folder::write($builds . '/site-acme-20261106-091337/BUILD', "site-acme-20261106-091337\n");
+
+        self::assertSame($builds . '/site-acme-20261106-091337', Builder::earlier($project, $builds, 'site-acme-20261106-091337'), 'The server may still run one.');
+        self::assertSame('site-acme-20261106-091337', Builder::name($project, $builds . '/Acme/Site/20261106-091337'));
     }
 
     public function testADiffNeedsABuildOfTheSameProject(): void
     {
         $project = new Project('site.acme', 'site', $this->folder . '/Acme/Site', 'Acme', 'Site');
-        Folder::write($this->folder . '/builds/other-acme-20261106-091337/BUILD', 'x');
+        Folder::write($this->folder . '/builds/Acme/Other/20261106-091337/BUILD', 'x');
 
         try {
             Builder::earlier($project, $this->folder . '/builds', 'other-acme-20261106-091337');

@@ -178,7 +178,7 @@ final class WorkbenchTest extends TestCase
 
         self::assertSame(200, $page->getStatusCode(), $html);
         self::assertStringContainsString('action="frootbox/workbench/build.start"', $html);
-        self::assertStringContainsString('demo-acme-latest', $html, 'The field names the fixed folder of the diff.');
+        self::assertStringContainsString('Acme/Demo/latest', $html, 'The field names the fixed folder of the diff.');
         self::assertStringContainsString('href="/cms/workbench"', $html, 'The screen is in the sidebar.');
     }
 
