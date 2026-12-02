@@ -56,6 +56,26 @@ final readonly class Builder
 
         HTACCESS;
 
+    /**
+     * At the start of public/.htaccess: Apache also reads the .htaccess of
+     * the folder above, GUARD would lock public/ too (decision 0381). Like
+     * skeleton/public/.htaccess.
+     */
+    public const string GRANT = <<<'HTACCESS'
+        # The folder above may lock everything for a wrong document root; Apache
+        # reads its .htaccess for this folder too, so this one opens it again
+        # (decision 0381).
+        <IfModule mod_authz_core.c>
+            Require all granted
+        </IfModule>
+        <IfModule !mod_authz_core.c>
+            Order allow,deny
+            Allow from all
+        </IfModule>
+
+
+        HTACCESS;
+
     /** The content of a website, only with --with-content */
     public const array CONTENT = ['storage', 'public/media'];
 
@@ -91,6 +111,14 @@ final readonly class Builder
         // A project of its own may have one already, e.g. from skeleton/.
         if (!is_file($folder . '/.htaccess')) {
             file_put_contents($folder . '/.htaccess', self::GUARD);
+        }
+
+        // Projects from before decision 0381 lack the opening in public/.
+        $public = $folder . '/public/.htaccess';
+        $rules = is_file($public) ? (string) file_get_contents($public) : '';
+
+        if (is_dir(\dirname($public)) && !str_contains($rules, 'Require all granted')) {
+            file_put_contents($public, self::GRANT . $rules);
         }
 
         foreach (['storage', 'var'] as $empty) {
