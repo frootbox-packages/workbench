@@ -13,6 +13,7 @@ use Frootbox\Workbench\Project\Project;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Dotenv\Dotenv;
 
 #[CoversClass(Builder::class)]
 final class BuildTest extends TestCase
@@ -77,6 +78,37 @@ final class BuildTest extends TestCase
 
         Folder::write($this->folder . '/config/app.yaml', "app:\n  name: Acme\n  url: https://www.example.org\n");
         self::assertSame([], Builder::warnings($this->folder));
+    }
+
+    public function testAVariableTheConfigurationReadsComesAlongAndIsAskedForOnTheServer(): void
+    {
+        $project = $this->folder . '/Acme/Site';
+        Folder::project($project);
+        Folder::write($project . '/config/app.yaml', "app:\n  url: '%env(APP_URL)%'\ndatabase:\n  url: '%env(DATABASE_URL)%'\n# nl: { domain: '%env(DOMAIN_NL)%' }\n");
+        Folder::write($project . '/config/extensions/acme/shop.yaml', "key: '%env(SHOP_KEY)%'\n");
+        Folder::write($project . '/.env', "APP_SECRET=s3cret\nAPP_URL=\nSHOP_KEY='lo\"cal \$x'\nMAILER_DSN=smtp://localhost\n");
+        $environments = [];
+        $builder = new Builder(static fn(): int => 0, static function (string $folder, array $arguments, array $environment) use (&$environments): int {
+            // As the console reads it: the process, then .env, since an empty variable never reaches a process.
+            $file = $folder . '/.env';
+            $environments[] = [...(is_file($file) ? new Dotenv()->parse((string) file_get_contents($file)) : []), ...array_filter($environment, static fn(string $value): bool => '' !== $value)];
+
+            return 0;
+        }, static function (): void {});
+
+        $build = $builder->build(new Project('site.acme', 'site', $project, 'Acme', 'Site'), $this->folder . '/builds');
+
+        self::assertSame(['APP_URL', 'DATABASE_URL', 'SHOP_KEY'], Builder::configVariables($project));
+        self::assertSame('', $environments[0]['APP_URL'] ?? null, 'Publishing needs every variable the configuration reads.');
+        self::assertSame('lo"cal $x', $environments[0]['SHOP_KEY'] ?? null);
+        self::assertArrayNotHasKey('MAILER_DSN', $environments[0], 'Nothing else of the workbench.');
+        self::assertSame('pdo-sqlite:///storage/database.sqlite', $environments[0]['DATABASE_URL']);
+
+        self::assertFileDoesNotExist($build['folder'] . '/.env', 'Nothing of the workbench goes up.');
+        $live = (string) file_get_contents($build['folder'] . '/.env.live');
+        self::assertMatchesRegularExpression('/^APP_URL=$/m', $live);
+        self::assertMatchesRegularExpression('/^SHOP_KEY=$/m', $live, 'The server gets its own value, never the one of the workbench.');
+        self::assertStringContainsString('APP_URL, SHOP_KEY', implode("\n", $build['warnings']));
     }
 
     public function testRefusesASymlinkInTheProject(): void

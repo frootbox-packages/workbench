@@ -145,36 +145,56 @@ final readonly class Builder
 
         $environment = self::environment($project->path);
         $live = ['APP_ENV' => 'prod', 'DATABASE_URL' => Installer::DEFAULT_DATABASE_URL, ...(null === $environment['APP_SECRET'] ? [] : ['APP_SECRET' => $environment['APP_SECRET']])];
+        $own = array_values(array_diff(self::configVariables($folder), array_keys($live)));
 
-        ($this->say)('Publishing the files of the extensions');
+        // The configuration stops at an unset %env(…)%; the value of the workbench
+        // serves for publishing and starting, the server gets its own. A .env
+        // only for that, since an empty variable never reaches a process.
+        $temporary = '';
 
-        if (0 !== ($this->console)($folder, ['assets:publish'], $live)) {
-            throw new RuntimeException('assets:publish failed, see above. The unfinished build stays in ' . $folder);
+        foreach ($own as $variable) {
+            $temporary .= $variable . '=' . self::quote($environment['values'][$variable] ?? '') . "\n";
         }
 
-        // The connection to the hub belongs to this installation, not to a copy (decision 0284).
-        if ($withContent && $hasDatabase) {
-            ($this->say)('Leaving out the connection to the hub');
-
-            if (0 !== ($this->console)($folder, ['hub:disconnect', '--local', '--forget-key'], $live)) {
-                throw new RuntimeException('hub:disconnect failed, see above. The unfinished build stays in ' . $folder);
-            }
-
-            // So are the sessions of users and visitors (decision 0319).
-            ($this->say)('Ending the sessions of users and visitors');
-
-            if (0 !== ($this->console)($folder, ['sessions:end'], $live)) {
-                throw new RuntimeException('sessions:end failed, see above. The unfinished build stays in ' . $folder);
-            }
+        if ('' !== $temporary) {
+            file_put_contents($folder . '/.env', $temporary);
         }
 
-        // The packages of the project run from their copy in vendor/.
-        self::remove($folder . '/extensions');
+        try {
+            ($this->say)('Publishing the files of the extensions');
 
-        ($this->say)('Starting the build once as it runs live');
+            if (0 !== ($this->console)($folder, ['assets:publish'], $live)) {
+                throw new RuntimeException('assets:publish failed, see above. The unfinished build stays in ' . $folder);
+            }
 
-        if (0 !== ($this->console)($folder, ['about'], $live)) {
-            throw new RuntimeException('The build does not start, see above. It stays in ' . $folder);
+            // The connection to the hub belongs to this installation, not to a copy (decision 0284).
+            if ($withContent && $hasDatabase) {
+                ($this->say)('Leaving out the connection to the hub');
+
+                if (0 !== ($this->console)($folder, ['hub:disconnect', '--local', '--forget-key'], $live)) {
+                    throw new RuntimeException('hub:disconnect failed, see above. The unfinished build stays in ' . $folder);
+                }
+
+                // So are the sessions of users and visitors (decision 0319).
+                ($this->say)('Ending the sessions of users and visitors');
+
+                if (0 !== ($this->console)($folder, ['sessions:end'], $live)) {
+                    throw new RuntimeException('sessions:end failed, see above. The unfinished build stays in ' . $folder);
+                }
+            }
+
+            // The packages of the project run from their copy in vendor/.
+            self::remove($folder . '/extensions');
+
+            ($this->say)('Starting the build once as it runs live');
+
+            if (0 !== ($this->console)($folder, ['about'], $live)) {
+                throw new RuntimeException('The build does not start, see above. It stays in ' . $folder);
+            }
+        } finally {
+            if (is_file($folder . '/.env')) {
+                unlink($folder . '/.env');
+            }
         }
 
         // The console opens SQLite and leaves an empty database behind. Uploaded
@@ -189,7 +209,7 @@ final readonly class Builder
         // The first action of the day above made a backup; backups stay with the project.
         self::remove($folder . '/storage/backups');
 
-        file_put_contents($folder . '/.env.live', self::envLive($environment['APP_SECRET']));
+        file_put_contents($folder . '/.env.live', self::envLive($environment['APP_SECRET'], $own));
         file_put_contents($folder . '/DEPLOY.md', self::deployGuide($project, $withContent));
         // On the server it names the build that runs there, for --since.
         file_put_contents($folder . '/BUILD', $name . "\n");
@@ -282,22 +302,68 @@ final readonly class Builder
     }
 
     /**
-     * APP_SECRET from .env of the project, so images keep their addresses.
+     * APP_SECRET from .env of the project, so images keep their addresses,
+     * and all values of it.
      *
-     * @return array{APP_SECRET: string|null}
+     * @return array{APP_SECRET: string|null, values: array<string, string>}
      */
     private static function environment(string $project): array
     {
         $file = $project . '/.env';
-        $values = is_file($file) ? new Dotenv()->parse((string) file_get_contents($file), $file) : [];
+        $values = [];
+
+        foreach (is_file($file) ? new Dotenv()->parse((string) file_get_contents($file), $file) : [] as $name => $value) {
+            if (\is_string($name) && \is_string($value)) {
+                $values[$name] = $value;
+            }
+        }
+
         $secret = $values['APP_SECRET'] ?? null;
 
-        return ['APP_SECRET' => \is_string($secret) && '' !== trim($secret) ? trim($secret) : null];
+        return ['APP_SECRET' => \is_string($secret) && '' !== trim($secret) ? trim($secret) : null, 'values' => $values];
     }
 
-    private static function envLive(?string $secret): string
+    private static function quote(string $value): string
+    {
+        return '"' . addcslashes($value, '\\"$') . '"';
+    }
+
+    /**
+     * The variables config/ reads with %env(NAME)%, sorted.
+     *
+     * @return list<string>
+     */
+    public static function configVariables(string $folder): array
+    {
+        $names = [];
+
+        $files = glob($folder . '/config/{,*/,*/*/}*.yaml', \GLOB_BRACE);
+
+        foreach (false === $files ? [] : $files as $file) {
+            // Parsed, so a commented example never counts.
+            preg_match_all('/%env\(([A-Z0-9_]+)\)%/', json_encode(Yaml::parseFile($file), \JSON_THROW_ON_ERROR), $matches);
+            array_push($names, ...$matches[1]);
+        }
+
+        $names = array_values(array_unique($names));
+        sort($names);
+
+        return $names;
+    }
+
+    /**
+     * @param list<string> $own Further variables config/ reads, to fill in on the server
+     */
+    private static function envLive(?string $secret, array $own = []): string
     {
         $database = Installer::DEFAULT_DATABASE_URL;
+        $further = '';
+
+        foreach ($own as $variable) {
+            $further .= 'APP_URL' === $variable
+                ? "# The address of this website, read by app.url in config/app.yaml,\n# e.g. https://www.example.org.\nAPP_URL=\n\n"
+                : "# Read by config/, set it for this server.\n{$variable}=\n\n";
+        }
 
         return <<<ENV
             # The environment of this website on the server. Rename this file to
@@ -311,7 +377,7 @@ final readonly class Builder
             # DATABASE_URL="mysql://user:password@localhost:3306/database?serverVersion=8.0"
             DATABASE_URL='{$database}'
 
-            # Mails of forms and notifications go out over the SMTP server of the
+            {$further}# Mails of forms and notifications go out over the SMTP server of the
             # backend (Settings, Email), else with mail() of PHP. MAILER_DSN goes
             # before both, e.g. smtp://user:password@smtp.example.org:587
             # (special characters in the password URL-encoded).
@@ -338,7 +404,14 @@ final readonly class Builder
         $app = \is_array($config) && \is_array($config['app'] ?? null) ? $config['app'] : [];
         $url = $app['url'] ?? null;
 
-        return \is_string($url) && '' !== trim($url) ? [] : ['config/app.yaml has no app.url. Live, the website then has no canonical links, no sitemap.xml and no tags for sharing. Set it to the address of the website, e.g. https://www.example.org.'];
+        $warnings = \is_string($url) && '' !== trim($url) ? [] : ['config/app.yaml has no app.url. Live, the website then has no canonical links, no sitemap.xml and no tags for sharing. Set it to the address of the website, e.g. https://www.example.org.'];
+        $own = array_values(array_diff(self::configVariables($folder), ['APP_ENV', 'APP_SECRET', 'DATABASE_URL']));
+
+        if ([] !== $own) {
+            $warnings[] = \sprintf('config/ reads %s from .env. Set it in the .env on the server too, without it the website does not start.', implode(', ', $own));
+        }
+
+        return $warnings;
     }
 
     private static function deployGuide(Project $project, bool $withContent): string
@@ -354,14 +427,16 @@ final readonly class Builder
 
             1. The server needs PHP 8.5 and runs this folder as it is. Composer is
                not needed. `app.url` in `config/app.yaml` is the address of the
-               website; set it in the project before building.
+               website; set it in the project before building, or read it from
+               `.env` with `url: '%env(APP_URL)%'`.
             2. Upload the folder. **The web server shows `public/`, it is the
                document root**, never this folder: it holds `.env` and the
                database. Then https://<address>/.env must give 403 or 404. The
                `.htaccess` here locks this folder on Apache when the document
                root is wrong; other web servers need the right one.
             3. Rename `.env.live` to `.env` and fill it in. A website that runs
-               already keeps its own `.env`. Mails go out over the SMTP server
+               already keeps its own `.env`; add what `.env.live` has and it
+               lacks, e.g. `APP_URL`. Mails go out over the SMTP server
                of the backend (Settings, Email), else with mail() of PHP; send
                a test mail there after the upload.
             4. The web server may write to `storage/` and `var/`.
