@@ -33,28 +33,46 @@ final readonly class Pages
     {
         $results = new CheckResults($this->workbench->config)->all();
         $projects = $this->workbench->projects;
-        $rows = '';
+        $groups = '';
 
-        foreach ($projects->all() as $project) {
-            $url = \sprintf($origin, $projects->host($project));
-            $badges = $this->badges($project, $results[$project->name] ?? null);
-            $long = $projects->unique($project) ? \sprintf('<br><span class="muted">also <a href="%s">%s</a></span>', self::e(\sprintf($origin, $project->name . '.' . $this->workbench->config->domain)), self::e($project->name)) : '';
-            $rows .= \sprintf(
-                '<tr><th scope="row"><a href="%s">%s</a>%s</th><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td></tr>',
-                self::e($url),
-                self::e($projects->host($project)),
-                $long,
-                self::e($project->folder()),
-                self::e($this->theme($project)),
-                $badges,
-                $local && $project->installed() ? self::signIn($project) : '',
+        foreach (self::byVendor($projects->all()) as $vendor => $members) {
+            $rows = '';
+
+            foreach ($members as $project) {
+                $url = \sprintf($origin, $projects->host($project));
+                $badges = $this->badges($project, $results[$project->name] ?? null);
+                $long = $projects->unique($project) ? \sprintf('<br><span class="muted">also <a href="%s">%s</a></span>', self::e(\sprintf($origin, $project->name . '.' . $this->workbench->config->domain)), self::e($project->name)) : '';
+                $theme = $this->theme($project);
+                $rows .= \sprintf(
+                    '<tr data-search="%s" data-url="%s"><th scope="row"><a href="%s">%s</a>%s</th><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td></tr>',
+                    self::e(mb_strtolower(implode(' ', [$projects->host($project), $project->name, $project->folder(), $theme]))),
+                    self::e($url),
+                    self::e($url),
+                    self::e($projects->host($project)),
+                    $long,
+                    self::e($project->folder()),
+                    self::e($theme),
+                    $badges,
+                    $local && $project->installed() ? self::signIn($project) : '',
+                );
+            }
+
+            $groups .= \sprintf(
+                '<tbody data-vendor="%s"><tr class="group"><th colspan="5" scope="rowgroup"><button type="button" class="toggle" aria-expanded="true">%s <span class="muted">%d</span></button></th></tr>%s</tbody>',
+                self::e($vendor),
+                self::e($vendor),
+                \count($members),
+                $rows,
             );
         }
 
         $hints = $this->hints();
-        $body = '' === $rows
+        $body = '' === $groups
             ? '<p>No projects yet. Create one with <code>bin/workbench new Vendor/Site</code>.</p>'
-            : '<table><thead><tr><th scope="col">Address</th><th scope="col">Folder</th><th scope="col">Theme</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Backend</span></th></tr></thead><tbody>' . $rows . '</tbody></table>';
+            : '<div class="search" hidden><label for="quicksearch" class="visually-hidden">Search projects</label><input type="search" id="quicksearch" placeholder="Search address, folder or theme  ( / )" autocomplete="off"><span class="muted" id="found" aria-live="polite"></span></div>'
+                . '<table><thead><tr><th scope="col">Address</th><th scope="col">Folder</th><th scope="col">Theme</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Backend</span></th></tr></thead>' . $groups . '</table>'
+                . '<p class="muted" id="nothing" hidden>No project matches.</p>'
+                . self::script();
 
         return self::page(200, 'Workbench', \sprintf(
             '<h1>Workbench</h1><p class="muted">%d projects in <code>%s</code>. Check all with <code>bin/workbench check</code>.</p>%s%s',
@@ -63,6 +81,44 @@ final readonly class Pages
             $hints,
             $body,
         ));
+    }
+
+    /**
+     * The projects by vendor, vendors and sites in alphabetical order,
+     * the projects named in workbench.yaml last.
+     *
+     * @param array<string, Project> $projects
+     *
+     * @return array<string, list<Project>>
+     */
+    public static function byVendor(array $projects): array
+    {
+        $groups = [];
+        $named = [];
+
+        foreach ($projects as $project) {
+            if (null === $project->vendor) {
+                $named[] = $project;
+            } else {
+                $groups[$project->vendor][] = $project;
+            }
+        }
+
+        uksort($groups, strnatcasecmp(...));
+        $bySite = static fn(Project $a, Project $b): int => strnatcasecmp($a->site, $b->site);
+
+        foreach ($groups as &$members) {
+            usort($members, $bySite);
+        }
+
+        unset($members);
+
+        if ([] !== $named) {
+            usort($named, $bySite);
+            $groups['Other'] = [...$groups['Other'] ?? [], ...$named];
+        }
+
+        return $groups;
     }
 
     public function migrations(Project $project, int $pending, bool $copies): ResponseInterface
@@ -186,6 +242,85 @@ final readonly class Pages
         );
     }
 
+    /**
+     * Quick search and folding of vendors; the folded vendors stay folded
+     * in this browser.
+     */
+    private static function script(): string
+    {
+        return <<<'HTML'
+            <script>
+            (() => {
+                const key = 'workbench.folded';
+                const folded = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+                const groups = [...document.querySelectorAll('tbody[data-vendor]')];
+                const box = document.querySelector('.search');
+                const input = document.getElementById('quicksearch');
+                const found = document.getElementById('found');
+                const nothing = document.getElementById('nothing');
+                const table = document.querySelector('table');
+                const save = () => localStorage.setItem(key, JSON.stringify([...folded]));
+
+                const update = () => {
+                    const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    let shown = 0;
+                    for (const group of groups) {
+                        const open = terms.length > 0 || !folded.has(group.dataset.vendor);
+                        group.querySelector('.toggle').setAttribute('aria-expanded', String(open));
+                        let matches = 0;
+                        for (const row of group.querySelectorAll('tr[data-search]')) {
+                            const match = terms.every((term) => (group.dataset.vendor.toLowerCase() + ' ' + row.dataset.search).includes(term));
+                            row.hidden = !open || !match;
+                            matches += match ? 1 : 0;
+                        }
+                        group.hidden = matches === 0;
+                        shown += matches;
+                    }
+                    found.textContent = terms.length > 0 ? shown + (shown === 1 ? ' project' : ' projects') : '';
+                    nothing.hidden = shown > 0;
+                    table.hidden = shown === 0;
+                };
+
+                for (const group of groups) {
+                    group.querySelector('.toggle').addEventListener('click', () => {
+                        if (input.value.trim() !== '') {
+                            return;
+                        }
+                        const vendor = group.dataset.vendor;
+                        folded.has(vendor) ? folded.delete(vendor) : folded.add(vendor);
+                        save();
+                        update();
+                    });
+                }
+
+                input.addEventListener('input', update);
+                input.addEventListener('keydown', (event) => {
+                    if (event.key === 'Escape') {
+                        input.value = '';
+                        update();
+                    }
+                    if (event.key === 'Enter') {
+                        const rows = document.querySelectorAll('tr[data-search]:not([hidden])');
+                        if (rows.length === 1) {
+                            location.href = rows[0].dataset.url;
+                        }
+                    }
+                });
+                document.addEventListener('keydown', (event) => {
+                    if (event.key === '/' && document.activeElement !== input && !event.metaKey && !event.ctrlKey) {
+                        event.preventDefault();
+                        input.focus();
+                    }
+                });
+
+                box.hidden = false;
+                input.focus();
+                update();
+            })();
+            </script>
+            HTML;
+    }
+
     private static function badge(string $tone, string $label, string $detail): string
     {
         return \sprintf('<span class="badge badge--%s" title="%s">%s</span>', $tone, self::e($detail), self::e($label));
@@ -227,6 +362,15 @@ final readonly class Pages
             th, td { overflow-wrap: anywhere; }
             button.small { padding: .3rem .8rem; font-size: .85rem; white-space: nowrap; }
             form { margin: 0; }
+            .search { display: flex; align-items: center; gap: .75rem; margin-block-end: 1rem; }
+            .search input { flex: 1; max-inline-size: 28rem; padding: .55rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); color: var(--text); font: inherit; }
+            .search input:focus-visible { outline: 3px solid var(--link); outline-offset: 1px; }
+            tr.group th { padding: 0; background: var(--neutral-bg); }
+            .toggle { display: flex; gap: .5rem; align-items: center; inline-size: 100%; padding: .5rem .8rem; border-radius: 0; background: transparent; color: var(--text); text-align: start; }
+            .toggle::before { content: ""; inline-size: .45rem; block-size: .45rem; border-inline-end: 2px solid currentColor; border-block-end: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; }
+            .toggle[aria-expanded="false"]::before { transform: rotate(-45deg); }
+            .toggle .muted { font-weight: 400; }
+            [hidden] { display: none !important; }
             .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
             button:focus-visible, a:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
             @media (max-width: 40rem) { table, thead, tbody, tr, th, td { display: block; } thead { display: none; } tr { border-block-end: 1px solid var(--line); } th, td { border: 0; padding-block: .25rem; } }
