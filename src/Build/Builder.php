@@ -175,6 +175,14 @@ final readonly class Builder
                     throw new RuntimeException('hub:disconnect failed, see above. The unfinished build stays in ' . $folder);
                 }
 
+                // Only the originals the database knows, not those of earlier
+                // installs in the same folder, e.g. from bin/import (decision 0392).
+                ($this->say)('Leaving out the media the website does not know');
+
+                if (0 !== ($this->console)($folder, ['media:prune', '--unknown'], $live)) {
+                    throw new RuntimeException('media:prune failed, see above. The unfinished build stays in ' . $folder);
+                }
+
                 // So are the sessions of users and visitors (decision 0319).
                 ($this->say)('Ending the sessions of users and visitors');
 

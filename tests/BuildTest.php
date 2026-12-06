@@ -179,6 +179,7 @@ final class BuildTest extends TestCase
         $builder->build(new Project('site.acme', 'site', $project, 'Acme', 'Site'), $this->folder . '/builds', withContent: true, now: new \DateTimeImmutable('2026-01-02'));
         self::assertContains(['hub:disconnect', '--local', '--forget-key'], $calls, 'Two installations never share the key of the website.');
         self::assertContains(['sessions:end'], $calls, 'Nor sessions of users and visitors.');
+        self::assertContains(['media:prune', '--unknown'], $calls, 'Nor the originals of earlier installs.');
     }
 
     public function testLeavesOutTheBackupMadeWhileBuilding(): void
