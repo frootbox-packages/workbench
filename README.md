@@ -147,7 +147,8 @@ The same build runs from the backend of each website in the workbench:
 **Build** under Administration, for superusers. It starts `build
 <project> --zip --since <build> --latest` in the background (a full
 build with the field empty) and shows the folder to upload when it is
-done, with the output of the run. After the upload, **Uploaded** notes
+done, with the output of the run. A build made in the console shows
+there as well, as the last run. After the upload, **Uploaded** notes
 the new build as the one on the server (`server.txt` in the folder of the builds of the project); only
 then does the next build compare with it. Until then the field keeps
 the base of the last run, so building again never makes a diff too

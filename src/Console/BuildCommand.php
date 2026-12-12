@@ -10,6 +10,7 @@ namespace Frootbox\Workbench\Console;
 
 use Closure;
 use Frootbox\Workbench\Build\Builder;
+use Frootbox\Workbench\Build\BuildRuns;
 use Frootbox\Workbench\Workbench;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -104,35 +105,46 @@ final class BuildCommand extends Command
             return Command::FAILURE;
         }
 
+        $lines = [];
+        $note = static function (string $line) use ($output, &$lines): void {
+            $output->writeln($line);
+            $lines[] = strip_tags($line);
+        };
+
         $output->writeln('');
-        $output->writeln('Built: ' . $build['folder']);
+        $note('Built: ' . $build['folder']);
 
         if (null !== $build['zip']) {
             $size = filesize($build['zip']);
-            $output->writeln(\sprintf('ZIP:   %s (%.1f MB)', $build['zip'], (false === $size ? 0 : $size) / 1048576));
+            $note(\sprintf('ZIP:   %s (%.1f MB)', $build['zip'], (false === $size ? 0 : $size) / 1048576));
         }
 
         if (null !== $diff) {
-            $output->writeln(\sprintf('Diff:  %s (%d files, only what changed)', $diff['folder'], $diff['files']));
+            $note(\sprintf('Diff:  %s (%d files, only what changed)', $diff['folder'], $diff['files']));
 
             if (null !== $diff['zip']) {
                 $size = filesize($diff['zip']);
-                $output->writeln(\sprintf('ZIP:   %s (%.1f MB)', $diff['zip'], (false === $size ? 0 : $size) / 1048576));
+                $note(\sprintf('ZIP:   %s (%.1f MB)', $diff['zip'], (false === $size ? 0 : $size) / 1048576));
             }
 
             if (null !== $diff['list']) {
-                $output->writeln(\sprintf('Gone:  %s (%d files, may be deleted on the server)', $diff['list'], \count($diff['deleted'])));
+                $note(\sprintf('Gone:  %s (%d files, may be deleted on the server)', $diff['list'], \count($diff['deleted'])));
             }
 
             if ($force) {
-                $output->writeln('<comment>Warning: The diff holds the database and the media. Uploaded, it replaces the content of the website on the server, its connection to the hub and every session.</comment>');
+                $note('<comment>Warning: The diff holds the database and the media. Uploaded, it replaces the content of the website on the server, its connection to the hub and every session.</comment>');
             }
         }
 
-        $output->writeln('Next:  DEPLOY.md in the folder says how to upload it.');
+        $note('Next:  DEPLOY.md in the folder says how to upload it.');
 
         foreach ($build['warnings'] as $warning) {
-            $output->writeln('<comment>Warning: ' . $warning . '</comment>');
+            $note('<comment>Warning: ' . $warning . '</comment>');
+        }
+
+        // A build from the console shows on the screen "Build" too (decision 0411); the one the backend starts is recorded there already.
+        if (false === getenv(BuildRuns::RECORDED)) {
+            new BuildRuns($workbench, $project)->record(\is_string($since) ? $since : null, $lines, Command::SUCCESS);
         }
 
         return Command::SUCCESS;

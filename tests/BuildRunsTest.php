@@ -144,6 +144,32 @@ final class BuildRunsTest extends TestCase
         self::assertSame(['Composer failed, see above.'], $run->output);
     }
 
+    public function testABuildFromTheConsoleShowsAsTheLastRun(): void
+    {
+        mkdir($this->builds . '/Acme/Demo/20261104-091723', 0o777, true);
+        mkdir($this->builds . '/Acme/Demo/20261106-101003', 0o777, true);
+        $runs = new BuildRuns($this->workbench, $this->project, ['/bin/true']);
+
+        $runs->record('demo-acme-20261104-091723', ['Built: ' . $this->builds . '/Acme/Demo/20261106-101003', 'Diff:  ' . $this->builds . '/Acme/Demo/latest (7 files, only what changed)'], 0);
+        $run = $runs->show();
+
+        self::assertSame(BuildRun::DONE, $run->state);
+        self::assertSame('demo-acme-20261106-101003', $run->build);
+        self::assertSame('demo-acme-20261104-091723', $run->since);
+        self::assertSame(7, $run->files);
+        self::assertNotNull($run->startedAt);
+        self::assertFalse($runs->running());
+        self::assertSame('demo-acme-20261106-101003', $runs->markUploaded($run->build ?? '')->server);
+    }
+
+    public function testTheBuildTheBackendStartsIsMarkedAsRecorded(): void
+    {
+        $runs = new BuildRuns($this->workbench, $this->project, ['/bin/sh', '-c', 'echo "RECORDED=$' . BuildRuns::RECORDED . '"']);
+        $runs->start(null);
+
+        self::assertSame(['RECORDED=1'], $this->finished($runs)->output);
+    }
+
     public function testRefusesABuildThatIsNoneOfTheProject(): void
     {
         $this->expectException(RuntimeException::class);

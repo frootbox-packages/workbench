@@ -26,6 +26,9 @@ final readonly class BuildRuns
 
     public const string PROJECT = 'FROOTBOX_WORKBENCH_PROJECT';
 
+    /** Set for the console build the backend starts: it is recorded here already. */
+    public const string RECORDED = 'FROOTBOX_WORKBENCH_RECORDED';
+
     /** Lines of the output a run shows. */
     private const int TAIL = 40;
 
@@ -106,6 +109,22 @@ final readonly class BuildRuns
         file_put_contents($this->file('json'), json_encode(['pid' => $pid, 'startedAt' => new DateTimeImmutable()->format(DATE_ATOM), 'since' => $since], \JSON_UNESCAPED_SLASHES) . "\n");
 
         return $this->show();
+    }
+
+    /**
+     * Records a build made in the console as the last run (decision 0411),
+     * so the screen shows it and offers "Uploaded" for it.
+     *
+     * @param list<string> $lines The summary of the command: Built:, Diff:, Gone: and warnings
+     */
+    public function record(?string $since, array $lines, int $exit): void
+    {
+        if (!is_dir($this->folder)) {
+            mkdir($this->folder, 0o775, true);
+        }
+
+        file_put_contents($this->file('json'), json_encode(['pid' => 0, 'startedAt' => new DateTimeImmutable()->format(DATE_ATOM), 'since' => $since, 'console' => true], \JSON_UNESCAPED_SLASHES) . "\n");
+        file_put_contents($this->file('log'), implode("\n", [...$lines, '[exit ' . $exit . ']']) . "\n");
     }
 
     /**
@@ -262,6 +281,7 @@ final readonly class BuildRuns
     private function environment(): array
     {
         $environment = array_diff_key(getenv(), array_flip(Workbench::PROJECT_VARIABLES));
+        $environment[self::RECORDED] = '1';
         $path = $environment['PATH'] ?? '';
         $environment['PATH'] = implode(':', array_unique([...array_filter(explode(':', $path), static fn(string $part): bool => '' !== $part), '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin']));
 
